@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const { OpenAI } = require('openai');
 const { v4: uuidv4 } = require('uuid');
+const { Pinecone } = require('@pinecone-database/pinecone');
+const { Resend } = require('resend');
 
 const app = express();
 const port = 3001;
@@ -18,6 +20,14 @@ app.use(express.json());
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'sk-dummy-key', // 实际使用时替换为真实的 API 密钥
 });
+
+// 初始化 Pinecone
+const pinecone = new Pinecone({
+  apiKey: process.env.PINECONE_API_KEY || 'dummy-key', // 实际使用时替换为真实的 API 密钥
+});
+
+// 初始化 Resend
+const resend = new Resend(process.env.RESEND_API_KEY || 'dummy-key'); // 实际使用时替换为真实的 API 密钥
 
 // 情绪类型
 const emotions = ['exciting', 'surprising', 'heartwarming', 'shocking'];
@@ -41,13 +51,21 @@ async function generateDramaStory() {
     // 模拟 API 调用延迟
     await new Promise(resolve => setTimeout(resolve, 1000));
     
-    return {
+    const story = {
       id: uuidv4(),
       content: mockStories[emotion],
       emotion: emotion,
       likes: 0,
       timestamp: Date.now()
     };
+    
+    // 向 Pinecone 中添加故事向量
+    await addStoryToPinecone(story);
+    
+    // 发送邮件通知（可选）
+    // await sendStoryNotification(story);
+    
+    return story;
   } catch (error) {
     console.error('Error generating drama story:', error);
     // 生成失败时返回默认故事
@@ -58,6 +76,73 @@ async function generateDramaStory() {
       likes: 0,
       timestamp: Date.now()
     };
+  }
+}
+
+// 向 Pinecone 添加故事向量
+async function addStoryToPinecone(story) {
+  try {
+    const index = pinecone.Index('dramascroll');
+    
+    // 生成故事的向量表示（实际使用时应该使用真实的嵌入模型）
+    const embedding = Array(1536).fill(0).map(() => Math.random() * 2 - 1);
+    
+    await index.upsert({
+      vectors: [
+        {
+          id: story.id,
+          values: embedding,
+          metadata: {
+            content: story.content,
+            emotion: story.emotion,
+            timestamp: story.timestamp
+          }
+        }
+      ]
+    });
+    
+    console.log('Story added to Pinecone:', story.id);
+  } catch (error) {
+    console.error('Error adding story to Pinecone:', error);
+  }
+}
+
+// 发送故事通知邮件
+async function sendStoryNotification(story) {
+  try {
+    await resend.emails.send({
+      from: 'DramaScroll AI <noreply@dramascroll.com>',
+      to: 'user@example.com',
+      subject: '新的抓马故事来了！',
+      html: `
+        <div>
+          <h1>新的抓马故事</h1>
+          <p><strong>情绪类型：</strong>${getEmotionText(story.emotion)}</p>
+          <p>${story.content}</p>
+          <p>发布时间：${new Date(story.timestamp).toLocaleString()}</p>
+        </div>
+      `
+    });
+    
+    console.log('Notification email sent');
+  } catch (error) {
+    console.error('Error sending notification email:', error);
+  }
+}
+
+// 获取情绪的中文文本
+function getEmotionText(emotion) {
+  switch (emotion) {
+    case 'exciting':
+      return '激动人心';
+    case 'surprising':
+      return '出人意料';
+    case 'heartwarming':
+      return '温暖人心';
+    case 'shocking':
+      return '震惊不已';
+    default:
+      return '未知情绪';
   }
 }
 
@@ -86,6 +171,38 @@ app.get('/api/drama/stream', (req, res) => {
     clearInterval(intervalId);
     res.end();
   });
+});
+
+// 搜索相似故事的端点
+app.post('/api/drama/search', async (req, res) => {
+  try {
+    const { query } = req.body;
+    
+    // 生成查询的向量表示（实际使用时应该使用真实的嵌入模型）
+    const queryEmbedding = Array(1536).fill(0).map(() => Math.random() * 2 - 1);
+    
+    const index = pinecone.Index('dramascroll');
+    
+    const results = await index.query({
+      vector: queryEmbedding,
+      topK: 5,
+      includeMetadata: true
+    });
+    
+    res.json({
+      success: true,
+      results: results.matches.map(match => ({
+        id: match.id,
+        score: match.score,
+        content: match.metadata.content,
+        emotion: match.metadata.emotion,
+        timestamp: match.metadata.timestamp
+      }))
+    });
+  } catch (error) {
+    console.error('Error searching stories:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
 });
 
 // 健康检查端点
