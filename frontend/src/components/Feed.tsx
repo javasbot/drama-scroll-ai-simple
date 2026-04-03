@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { List } from 'react-virtualized';
 import type { ListRowProps } from 'react-virtualized';
 import { useStore } from '../store';
-import { useUser } from '@clerk/clerk-react';
-import posthog from 'posthog-js';
 
 interface DramaPost {
   id: string;
@@ -15,7 +13,6 @@ interface DramaPost {
 }
 
 const Feed: React.FC = () => {
-  const { user } = useUser();
   const { posts, addPost, updateLike } = useStore();
   const [likedPosts, setLikedPosts] = useState<Set<string>>(new Set());
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -69,31 +66,18 @@ const Feed: React.FC = () => {
       eventSourceRef.current = new EventSource(`${supabaseUrl}/functions/v1/dramascroll/api/drama/stream`);
 
       eventSourceRef.current.onmessage = (event) => {
-        try {
-          const newPost = JSON.parse(event.data) as DramaPost;
-          addPost(newPost);
-          // 跟踪新帖子
-          posthog.capture('new_post_received', {
-            emotion: newPost.emotion,
-            post_id: newPost.id,
-          });
-        } catch (error) {
-          console.error('Error parsing SSE message:', error);
-          // 跟踪错误
-          posthog.capture('sse_error', {
-            error: (error as Error).message,
-          });
-        }
-      };
+          try {
+            const newPost = JSON.parse(event.data) as DramaPost;
+            addPost(newPost);
+          } catch (error) {
+            console.error('Error parsing SSE message:', error);
+          }
+        };
 
-      eventSourceRef.current.onerror = (error) => {
-        console.error('SSE connection error:', error);
-        eventSourceRef.current?.close();
-        // 跟踪错误
-        posthog.capture('sse_connection_error', {
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
-      };
+        eventSourceRef.current.onerror = (error) => {
+          console.error('SSE connection error:', error);
+          eventSourceRef.current?.close();
+        };
     } catch (error) {
       console.error('Error setting up SSE connection:', error);
       // SSE连接失败时，使用mock数据
@@ -113,19 +97,8 @@ const Feed: React.FC = () => {
       // 本地处理点赞，因为Edge Function还没有实现点赞功能
       updateLike(id);
       setLikedPosts(prev => new Set(prev).add(id));
-      // 跟踪点赞行为
-      posthog.capture('post_liked', {
-        post_id: id,
-        user_id: user?.id || 'anonymous',
-      });
     } catch (error) {
       console.error('Error liking post:', error);
-      // 跟踪错误
-      posthog.capture('like_error', {
-        error: (error as Error).message,
-        post_id: id,
-        user_id: user?.id || 'anonymous',
-      });
     }
   };
 
@@ -204,6 +177,34 @@ const Feed: React.FC = () => {
     }
   };
 
+  // 响应式处理
+  const [listWidth, setListWidth] = useState<number>(window.innerWidth - 48);
+  const [listHeight, setListHeight] = useState<number>(window.innerHeight - 250);
+  const [rowHeight, setRowHeight] = useState<number>(180);
+
+  useEffect(() => {
+    const handleResize = () => {
+      // 计算响应式宽度和高度
+      const width = window.innerWidth - (window.innerWidth < 768 ? 32 : 48);
+      const height = window.innerHeight - (window.innerHeight < 768 ? 200 : 250);
+      const heightPerRow = window.innerWidth < 768 ? 200 : 180;
+      
+      setListWidth(width);
+      setListHeight(height);
+      setRowHeight(heightPerRow);
+    };
+
+    // 初始计算
+    handleResize();
+    
+    // 监听窗口大小变化
+    window.addEventListener('resize', handleResize);
+    
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
   return (
     <div className="container">
       <div className="header">
@@ -216,10 +217,10 @@ const Feed: React.FC = () => {
           </div>
         ) : (
           <List
-            width={window.innerWidth - 48}
-            height={window.innerHeight - 250}
+            width={listWidth}
+            height={listHeight}
             rowCount={posts.length}
-            rowHeight={180}
+            rowHeight={rowHeight}
             rowRenderer={rowRenderer}
             overscanRowCount={5}
             className="list-container"
