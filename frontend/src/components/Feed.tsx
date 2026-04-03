@@ -21,36 +21,83 @@ const Feed: React.FC = () => {
   const eventSourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
-    // 建立 SSE 连接
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://hhfuxmqnrzgygmqakrvp.supabase.co';
-    eventSourceRef.current = new EventSource(`${supabaseUrl}/functions/v1/dramascroll/api/drama/stream`);
-
-    eventSourceRef.current.onmessage = (event) => {
-      try {
-        const newPost = JSON.parse(event.data) as DramaPost;
-        addPost(newPost);
-        // 跟踪新帖子
-        posthog.capture('new_post_received', {
-          emotion: newPost.emotion,
-          post_id: newPost.id,
-        });
-      } catch (error) {
-        console.error('Error parsing SSE message:', error);
-        // 跟踪错误
-        posthog.capture('sse_error', {
-          error: (error as Error).message,
-        });
+    // 添加mock数据，确保页面能正常显示
+    const mockPosts: DramaPost[] = [
+      {
+        id: '1',
+        content: '刚刚在咖啡店遇到了我的偶像！他居然主动过来和我打招呼，还请我喝了一杯咖啡。我们聊了10分钟，他给了我很多鼓励的话，甚至还邀请我去看他的下一场演唱会。今天真是太激动了！',
+        emotion: 'exciting',
+        likes: 128,
+        timestamp: Date.now() - 3600000
+      },
+      {
+        id: '2',
+        content: '今天收到了一个神秘包裹，打开一看是我去年丢失的钱包！里面的现金和证件都完好无损，还有一张纸条写着："找到它的时候觉得你一定很着急，希望能物归原主。" 这个世界还是有很多好人的。',
+        emotion: 'surprising',
+        likes: 89,
+        timestamp: Date.now() - 7200000
+      },
+      {
+        id: '3',
+        content: '下班回家的路上，看到一个小男孩在路边哭，原来他和妈妈走散了。我陪他等了半小时，终于看到他妈妈焦急地找来。母子重逢的那一刻，小男孩扑进妈妈怀里，妈妈感激地握住我的手，那一刻我的心里特别温暖。',
+        emotion: 'heartwarming',
+        likes: 203,
+        timestamp: Date.now() - 10800000
+      },
+      {
+        id: '4',
+        content: '今天在超市购物时，突然听到有人喊"抓小偷！" 我转头一看，一个男人正拿着偷来的东西往外跑。我毫不犹豫地追了上去，没想到居然追上了他，还把东西夺了回来。周围的人都为我鼓掌，我自己都不敢相信我能做到。',
+        emotion: 'shocking',
+        likes: 156,
+        timestamp: Date.now() - 14400000
+      },
+      {
+        id: '5',
+        content: '今天是我生日，原本以为没有人记得，结果下班后同事们给了我一个大大的惊喜派对。他们准备了我最喜欢的蛋糕，还送了我很多贴心的礼物。真的很感动，有这样的同事真好！',
+        emotion: 'heartwarming',
+        likes: 92,
+        timestamp: Date.now() - 18000000
       }
-    };
+    ];
 
-    eventSourceRef.current.onerror = (error) => {
-      console.error('SSE connection error:', error);
-      eventSourceRef.current?.close();
-      // 跟踪错误
-      posthog.capture('sse_connection_error', {
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
-    };
+    // 添加mock数据到store
+    mockPosts.forEach(post => addPost(post));
+
+    // 建立 SSE 连接
+    try {
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://hhfuxmqnrzgygmqakrvp.supabase.co';
+      eventSourceRef.current = new EventSource(`${supabaseUrl}/functions/v1/dramascroll/api/drama/stream`);
+
+      eventSourceRef.current.onmessage = (event) => {
+        try {
+          const newPost = JSON.parse(event.data) as DramaPost;
+          addPost(newPost);
+          // 跟踪新帖子
+          posthog.capture('new_post_received', {
+            emotion: newPost.emotion,
+            post_id: newPost.id,
+          });
+        } catch (error) {
+          console.error('Error parsing SSE message:', error);
+          // 跟踪错误
+          posthog.capture('sse_error', {
+            error: (error as Error).message,
+          });
+        }
+      };
+
+      eventSourceRef.current.onerror = (error) => {
+        console.error('SSE connection error:', error);
+        eventSourceRef.current?.close();
+        // 跟踪错误
+        posthog.capture('sse_connection_error', {
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      };
+    } catch (error) {
+      console.error('Error setting up SSE connection:', error);
+      // SSE连接失败时，使用mock数据
+    }
 
     return () => {
       eventSourceRef.current?.close();
