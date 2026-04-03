@@ -22,8 +22,8 @@ const Feed: React.FC = () => {
 
   useEffect(() => {
     // 建立 SSE 连接
-    const nodeBackendUrl = import.meta.env.VITE_NODE_BACKEND_URL || 'http://localhost:3001';
-    eventSourceRef.current = new EventSource(`${nodeBackendUrl}/api/drama/stream`);
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://hhfuxmqnrzgygmqakrvp.supabase.co';
+    eventSourceRef.current = new EventSource(`${supabaseUrl}/functions/v1/dramascroll/api/drama/stream`);
 
     eventSourceRef.current.onmessage = (event) => {
       try {
@@ -63,24 +63,14 @@ const Feed: React.FC = () => {
     }
 
     try {
-      const javaBackendUrl = import.meta.env.VITE_JAVA_BACKEND_URL || 'http://localhost:8080';
-      const response = await fetch(`${javaBackendUrl}/api/likes`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ postId: id, userId: user?.id || 'anonymous' }),
+      // 本地处理点赞，因为Edge Function还没有实现点赞功能
+      updateLike(id);
+      setLikedPosts(prev => new Set(prev).add(id));
+      // 跟踪点赞行为
+      posthog.capture('post_liked', {
+        post_id: id,
+        user_id: user?.id || 'anonymous',
       });
-
-      if (response.ok) {
-        updateLike(id);
-        setLikedPosts(prev => new Set(prev).add(id));
-        // 跟踪点赞行为
-        posthog.capture('post_liked', {
-          post_id: id,
-          user_id: user?.id || 'anonymous',
-        });
-      }
     } catch (error) {
       console.error('Error liking post:', error);
       // 跟踪错误

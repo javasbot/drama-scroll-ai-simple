@@ -1,0 +1,15 @@
+{
+  "name": "dramascroll",
+  "version": "1.0.0",
+  "description": "DramaScroll AI backend function",
+  "main": "index.js",
+  "type": "module",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "openai": "^4.24.7",
+    "uuid": "^9.0.1",
+    "@pinecone-database/pinecone": "^2.0.0",
+    "resend": "^3.1.0"
+  }
+}
